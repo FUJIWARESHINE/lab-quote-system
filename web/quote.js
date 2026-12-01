@@ -117,7 +117,7 @@ function renderEditor() {
         </div>
         <div class="picker-list" id="pickList"></div>
       </div>
-      <div>
+      <div class="editor-main">
         <div class="card">
           <div class="card-head detail-head">
             <div class="card-head-title">
@@ -255,6 +255,33 @@ function renderEditor() {
   };
   renderPickList();
   renderDetail();
+  bindEditorFocus();
+}
+
+/* 双栏悬停聚焦：鼠标所在的那一栏自动加宽，另一栏让位。
+   仅在左右并排时生效（窄窗口堆叠成上下后不再缩放，避免无意义抖动）。
+   加宽幅度有上限（clamp 到 470px），不做全屏式夸张放大。
+   用 mousemove 而非 mouseenter：渲染完成时鼠标若正好停在某一栏上，
+   mouseenter 会被立刻触发导致刚打开就缩一栏；mousemove 只在真的移动时才改变。 */
+function bindEditorFocus() {
+  const ed = $('#view .editor');
+  if (!ed) return;
+  const picker = $('.picker', ed);
+  const mainEl = $('.editor-main', ed);
+  if (!picker || !mainEl) return;
+  const MIN_FOR_FOCUS = 880;   // 与 CSS 里编辑器堆叠断点保持一致
+  let cur = '';
+  const setFocus = (side) => {
+    if (window.innerWidth < MIN_FOR_FOCUS) side = '';
+    if (side === cur) return;
+    cur = side;
+    ed.classList.toggle('focus-picker', side === 'picker');
+    ed.classList.toggle('focus-detail', side === 'detail');
+  };
+  picker.addEventListener('mousemove', () => setFocus('picker'));
+  mainEl.addEventListener('mousemove', () => setFocus('detail'));
+  picker.addEventListener('mouseleave', () => setFocus(''));
+  mainEl.addEventListener('mouseleave', () => setFocus(''));
 }
 
 function renderPickList() {

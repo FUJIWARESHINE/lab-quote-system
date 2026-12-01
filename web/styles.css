@@ -462,6 +462,8 @@ table.tbl .center { text-align: center; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; font-size: 12px; color: var(--text2); }
 
 /* ================= 报价编辑器 ================= */
+/* 注：编辑器实际布局在文件末尾「侧边栏折叠 + 双栏悬停聚焦」一节用 flex 重写，
+   这里保留兜底值，改宽度请改末尾那一节（末尾优先，否则会被反杀）。 */
 .editor { display: grid; grid-template-columns: 252px 1fr; gap: 14px; align-items: start; }
 /* 列表表格：内容自适应，窄窗口横向滚动，不再截断出省略号 */
 .ops-cell { white-space: nowrap; }
@@ -725,8 +727,6 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 
 /* ================= 断点修正（一律追加到文件末尾，避免被基础规则反杀） ================= */
 @media (max-width: 1100px) {
-  .editor { grid-template-columns: 1fr; }
-  .picker { position: static; max-height: 360px; }
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .dash-grid { grid-template-columns: 1fr; }
   .settings-grid { grid-template-columns: 1fr; }
@@ -745,4 +745,79 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 @media (prefers-reduced-motion: reduce) {
   body::before, body::after { animation: none !important; }
   .view-anim, .modal, .toast, .chart-bar, .sec-body { animation: none !important; transition: none !important; }
+}
+
+/* ==================================================================
+   侧边栏折叠 + 报价编辑器双栏悬停聚焦
+   一律追加在文件末尾：前面的基础规则同优先级会反杀，断点尤其如此。
+   ================================================================== */
+
+/* ---------- 侧边栏：可折叠成图标窄条 ---------- */
+.sidebar { transition: width .34s var(--ease), background .4s ease, border-color .4s ease; }
+/* 品牌区收紧：232px 宽度里要同时放下 40px 图标 + 标题 + 折叠按钮，
+   原来的 20px 内边距 + 12px 间距会把「实验室报价系统」挤掉最后一个字 */
+.brand { padding: 22px 12px 18px 16px; gap: 8px; }
+.brand-text { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.brand h1 { font-size: 15px; }
+.brand-text h1, .brand-text p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-toggle {
+  margin-left: auto; flex-shrink: 0;
+  width: 24px; height: 24px; border-radius: 9px;
+  border: 1px solid transparent; background: transparent; color: var(--panel-fg-dim);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  transition: background .2s ease, color .2s ease, transform .34s var(--spring);
+}
+.side-toggle:hover { background: var(--nav-hover-bg); color: var(--panel-fg); }
+.side-toggle:active { transform: scale(.9); }
+.side-toggle svg { transition: transform .34s var(--spring); }
+
+.app.sb-min .sidebar { width: 70px; }
+.app.sb-min .brand {
+  flex-direction: column; justify-content: center; gap: 9px;
+  padding: 15px 0 12px;
+}
+.app.sb-min .brand-text { display: none; }
+.app.sb-min .side-toggle { margin-left: 0; width: 24px; height: 24px; }
+.app.sb-min .side-toggle svg { transform: rotate(180deg); }
+.app.sb-min .nav { padding: 8px 11px; }
+.app.sb-min .nav-item {
+  justify-content: center; padding: 11px 0; gap: 0;
+}
+.app.sb-min .nav-item > span { display: none; }
+.app.sb-min .nav-item:hover { transform: none; }
+.app.sb-min .sidebar-foot { display: none; }
+.app.sb-min .sidebar::after { display: none; }
+
+/* ---------- 报价编辑器：左项目库 / 右明细，始终左右并排 ---------- */
+.editor { display: flex; align-items: flex-start; gap: 14px; }
+/* min-width:0 必须写：flex 项默认 min-width:auto，会被内容撑住导致宽度锁死、缩不回去 */
+.editor > .picker { flex: 0 0 300px; min-width: 0; }
+.editor > .editor-main { flex: 1 1 0; min-width: 0; }
+.editor > .picker {
+  transition: flex-basis .42s var(--ease), box-shadow .35s ease,
+              background .4s ease, border-color .4s ease, max-height .3s ease;
+}
+/* 鼠标进入哪一栏，哪一栏加宽；另一栏让位。
+   加宽用编辑器的百分比而非 vw：窄窗口下自动收窄，不会把明细挤到不可用。
+   上限 470px，不做全屏式放大。 */
+.editor.focus-picker > .picker {
+  flex-basis: clamp(300px, 44%, 470px);
+  border-color: var(--border-strong);
+  box-shadow: 0 16px 40px -18px rgba(37, 99, 235, .42), var(--glass-inner);
+}
+.editor.focus-detail > .picker { flex-basis: 240px; }
+
+/* 窄窗口才退回上下排列（原先 1100px 就堆叠，导致项目库与明细无法并排看全） */
+@media (max-width: 880px) {
+  .editor { flex-direction: column; }
+  .editor > .picker,
+  .editor.focus-picker > .picker,
+  .editor.focus-detail > .picker {
+    flex: 0 0 auto; width: 100%; max-height: 360px; position: static;
+  }
+  .editor > .editor-main { flex: 1 1 auto; width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .side-toggle, .side-toggle svg, .editor > .picker { transition: none !important; }
 }

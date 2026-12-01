@@ -323,7 +323,7 @@ function bindThemeToggle() {
 /* ------------------------------------------------------------ 路由 */
 function renderNav() {
   $('#nav').innerHTML = NAV.map(n =>
-    `<div class="nav-item ${state.view === n.id ? 'active' : ''}" data-view="${n.id}">${n.icon}<span>${n.name}</span></div>`
+    `<div class="nav-item ${state.view === n.id ? 'active' : ''}" data-view="${n.id}" title="${esc(n.name)}">${n.icon}<span>${n.name}</span></div>`
   ).join('');
   $$('#nav .nav-item').forEach(el => el.addEventListener('click', () => go(el.dataset.view)));
 }
@@ -344,6 +344,36 @@ function go(view) {
   (VIEWS[view] || VIEWS.dashboard)();
 }
 
+/* ------------------------------------------------------------ 侧边栏折叠（收起后只留图标窄条） */
+const SB_MIN_KEY = 'lq-sb-min';
+
+function applySidebarMin(min) {
+  const app = document.querySelector('.app');
+  if (!app) return;
+  app.classList.toggle('sb-min', !!min);
+  const btn = document.getElementById('sideToggle');
+  if (btn) {
+    btn.title = min ? '展开侧边栏' : '收起侧边栏';
+    btn.setAttribute('aria-label', min ? '展开侧边栏' : '收起侧边栏');
+  }
+}
+
+function toggleSidebar() {
+  const app = document.querySelector('.app');
+  if (!app) return;
+  const next = !app.classList.contains('sb-min');
+  applySidebarMin(next);
+  try { localStorage.setItem(SB_MIN_KEY, next ? '1' : '0'); } catch (e) { /* 隐私模式下忽略 */ }
+}
+
+function bindSidebarToggle() {
+  let min = false;
+  try { min = localStorage.getItem(SB_MIN_KEY) === '1'; } catch (e) { /* 忽略 */ }
+  applySidebarMin(min);
+  const btn = document.getElementById('sideToggle');
+  if (btn) btn.addEventListener('click', toggleSidebar);
+}
+
 async function bootstrap() {
   try {
     state.settings = await GET('/api/settings');
@@ -356,6 +386,7 @@ async function bootstrap() {
     state.systemInfo = {};
   }
   bindThemeToggle();
+  bindSidebarToggle();
   renderSidebarFoot();
   renderNav();
   go('dashboard');
