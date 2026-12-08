@@ -119,24 +119,27 @@ function renderEditor() {
       </div>
       <div class="editor-main">
         <div class="card">
-          <div class="card-head detail-head">
-            <div class="card-head-title">
-              <h3>报价明细</h3>
-              <label class="switch" id="batchSwitchWrap" title="开启后可勾选多行，批量复制 / 批量删除">
-                <input type="checkbox" id="ckBatch" ${editor.batch ? 'checked' : ''}>
-                <span class="switch-track"></span>
-                <span class="switch-text">批量操作</span>
-              </label>
+          <!-- 标题栏与批量操作条同处一个吸顶容器：明细再长，勾选完也不用滚回顶部找按钮 -->
+          <div class="detail-sticky">
+            <div class="card-head detail-head">
+              <div class="card-head-title">
+                <h3>报价明细</h3>
+                <label class="switch" id="batchSwitchWrap" title="开启后可勾选多行，批量复制 / 移动 / 删除">
+                  <input type="checkbox" id="ckBatch" ${editor.batch ? 'checked' : ''}>
+                  <span class="switch-track"></span>
+                  <span class="switch-text">批量操作</span>
+                </label>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <span class="hint">当前部分</span>
+                <select class="select" id="curSection" style="width:180px;height:32px"></select>
+                <button class="btn btn-ghost btn-sm" id="btnRenameSection" title="修改当前部分的名称（该部分下的项目会一起改名）">${ICON.edit}重命名</button>
+                <button class="btn btn-ghost btn-sm" id="btnAddSection">${ICON.plus}新增模块/部分</button>
+              </div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <span class="hint">当前部分</span>
-              <select class="select" id="curSection" style="width:180px;height:32px"></select>
-              <button class="btn btn-ghost btn-sm" id="btnRenameSection" title="修改当前部分的名称（该部分下的项目会一起改名）">${ICON.edit}重命名</button>
-              <button class="btn btn-ghost btn-sm" id="btnAddSection">${ICON.plus}新增模块/部分</button>
-            </div>
+            <div class="batch-bar" id="batchBar" style="display:none"></div>
           </div>
           <div class="hint" style="padding:0 16px;margin-top:10px">合计数量 = 分组数 × 每组样本数 × 检测指标数 × 重复次数</div>
-          <div class="batch-bar" id="batchBar" style="display:none"></div>
           <div class="qitem-list" id="detailBody"></div>
           <div class="card-body" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
             <div style="font-size:13px;color:var(--text2)">共 <b id="itemCount">0</b> 项</div>
@@ -258,30 +261,27 @@ function renderEditor() {
   bindEditorFocus();
 }
 
-/* 双栏悬停聚焦：鼠标所在的那一栏自动加宽，另一栏让位。
-   仅在左右并排时生效（窄窗口堆叠成上下后不再缩放，避免无意义抖动）。
-   加宽幅度有上限（clamp 到 470px），不做全屏式夸张放大。
-   用 mousemove 而非 mouseenter：渲染完成时鼠标若正好停在某一栏上，
-   mouseenter 会被立刻触发导致刚打开就缩一栏；mousemove 只在真的移动时才改变。 */
+/* 双栏悬停聚焦：鼠标移进哪一栏，哪一栏加宽。
+   只在「移进另一栏」时改变状态——鼠标移到空白处、侧边栏、备注区等地方一律保持现状，
+   避免在两栏之间移动时（经过间隙 / 移出编辑区）宽度来回抖动。
+   因此这里只监听 mouseenter，不监听 mouseleave，也不在 resize 时清状态
+   （窄窗口由 CSS 媒体查询直接退回上下排列，不依赖这个类）。 */
 function bindEditorFocus() {
   const ed = $('#view .editor');
   if (!ed) return;
   const picker = $('.picker', ed);
   const mainEl = $('.editor-main', ed);
   if (!picker || !mainEl) return;
-  const MIN_FOR_FOCUS = 880;   // 与 CSS 里编辑器堆叠断点保持一致
   let cur = '';
   const setFocus = (side) => {
-    if (window.innerWidth < MIN_FOR_FOCUS) side = '';
     if (side === cur) return;
     cur = side;
     ed.classList.toggle('focus-picker', side === 'picker');
     ed.classList.toggle('focus-detail', side === 'detail');
   };
-  picker.addEventListener('mousemove', () => setFocus('picker'));
-  mainEl.addEventListener('mousemove', () => setFocus('detail'));
-  picker.addEventListener('mouseleave', () => setFocus(''));
-  mainEl.addEventListener('mouseleave', () => setFocus(''));
+  // mouseenter 不冒泡，绑在各自容器上即可；子元素之间移动不会重复触发
+  picker.addEventListener('mouseenter', () => setFocus('picker'));
+  mainEl.addEventListener('mouseenter', () => setFocus('detail'));
 }
 
 function renderPickList() {
@@ -805,8 +805,9 @@ function renderCopyChips(selected, newSec) {
     + `<button type="button" class="sec-chip add" data-pick-new>${ICON.plus}新建部分</button>`;
 }
 
-/* 插入位置：该部分最前 / 最后 / 某个具体项之后 */
-function renderCopyPositions(targetSec, srcSec, srcIdx) {
+/* 插入位置：该部分最前 / 最后 / 某个具体项之后
+   exclude：不参与当参照物的行下标集合（批量移动时要排除掉被移动的那些行） */
+function renderCopyPositions(targetSec, srcSec, srcIdx, exclude) {
   const sel = $('#copyPosSel');
   if (!sel) return;
   const opts = [
@@ -815,6 +816,7 @@ function renderCopyPositions(targetSec, srcSec, srcIdx) {
   ];
   editor.quote.items.forEach((it, i) => {
     if (sectionOf(it) !== targetSec) return;
+    if (exclude && exclude.has(i)) return;
     opts.push({ v: 'after:' + i, t: `在「${clipText(it.name, 16)}」之后${i === srcIdx ? '（原位置下方）' : ''}` });
   });
   sel.innerHTML = opts.map(o => `<option value="${esc(o.v)}">${esc(o.t)}</option>`).join('');
@@ -973,10 +975,11 @@ function renderBatchBar() {
   const n = batchIds().length;
   bar.innerHTML = `
     <label class="ck-inline"><input type="checkbox" id="ckAllRows" ${total && n === total ? 'checked' : ''}>全选</label>
-    <span class="batch-tip">勾选明细行后可整组复制到任意部分，或一次性删除</span>
+    <span class="batch-tip">勾选明细行后可整组复制 / 移动到任意部分，或一次性删除</span>
     <div class="spacer"></div>
     <span class="batch-cnt">已选 <b>${n}</b> / ${total} 项</span>
     <button class="btn btn-ghost btn-sm" id="btnBatchCopy">${ICON.copy}复制所选</button>
+    <button class="btn btn-green btn-sm" id="btnBatchMove">${ICON.moveTo}移动所选</button>
     <button class="btn btn-danger btn-sm" id="btnBatchDel">${ICON.trash}删除所选</button>`;
   const all = $('#ckAllRows');
   if (all) all.onchange = () => {
@@ -992,6 +995,8 @@ function renderBatchBar() {
   };
   const cp = $('#btnBatchCopy');
   if (cp) cp.onclick = batchCopyDialog;
+  const mv = $('#btnBatchMove');
+  if (mv) mv.onclick = batchMoveDialog;
   const dl = $('#btnBatchDel');
   if (dl) dl.onclick = batchDeleteDialog;
 }
@@ -1063,6 +1068,83 @@ function batchCopyDialog() {
   });
 
   const chips = bindCopyTargetChips(start, null);
+}
+
+/* ==================================================== 批量移动 */
+function batchMoveDialog() {
+  const idxs = batchIds();
+  if (!idxs.length) return toast('请先勾选要移动的项目', 'warn');
+  const names = idxs.slice(0, 4).map(i => clipText(editor.quote.items[i].name, 12)).join('、');
+  const fromSecs = Array.from(new Set(idxs.map(i => sectionOf(editor.quote.items[i]))));
+  const start = editor.currentSection || editor.sections[0] || '检测实验';
+  const exclude = new Set(idxs);
+
+  const body = `
+    <div class="copy-src">
+      <span class="copy-src-tag">已选</span>
+      <b>${idxs.length} 个项目</b>
+      <span class="copy-src-where">${esc(names)}${idxs.length > 4 ? ' 等' : ''}
+        ${fromSecs.length === 1 ? `，当前在「${esc(fromSecs[0])}」` : `，来自 ${fromSecs.length} 个部分`}</span>
+    </div>
+    <div class="field">
+      <label>移动到哪个部分</label>
+      <div class="sec-chips" id="copySecChips"></div>
+    </div>
+    <div class="field" style="margin-top:14px">
+      <label>放在该部分的什么位置</label>
+      <select class="select" id="copyPosSel" name="pos"></select>
+    </div>
+    <div class="hint">移动＝整组搬走（原位置不再保留），顺序保持不变；目标部分可以现场新建。</div>`;
+
+  openModal({
+    title: `批量移动 ${idxs.length} 个项目`,
+    body,
+    okText: '移动到此',
+    onOk: () => {
+      const target = chips.target();
+      const sel = $('#copyPosSel');
+      const at = moveItems(idxs, target, sel ? sel.value : 'last');
+      if (at < 0) { toast('移动位置已失效，请重新选择', 'warn'); return; }
+      delete editor.collapsed[target];
+      editor.batchSel = {};
+      closeModal();
+      renderDetail();
+      toast(`已移动 ${idxs.length} 个项目到「${target}」`, 'success');
+      for (let k = 0; k < idxs.length; k++) flashRow(at + k);
+    },
+  });
+
+  const chips = bindCopyTargetChips(start, (t) => renderCopyPositions(t, null, -1, exclude));
+}
+
+/* 把 idxs 里的行整组搬到 targetSec 的 pos 位置，返回插入起始下标。
+   实现要点：先摘出选中行得到 rest，再在 rest 里算落点，最后整组 splice 回去，
+   这样"移动到自己所在的同一部分"也不会算偏。 */
+function moveItems(idxs, targetSec, pos) {
+  const list = editor.quote.items;
+  const set = new Set(idxs);
+  const picked = idxs.filter(i => i >= 0 && i < list.length).map(i => list[i]);
+  if (!picked.length) return -1;
+  const rest = list.filter((_, i) => !set.has(i));
+  let insertAt;
+  if (pos === 'first') {
+    const first = rest.findIndex(it => sectionOf(it) === targetSec);
+    insertAt = first === -1 ? rest.length : first;
+  } else if (pos === 'last' || pos === undefined || pos === null) {
+    let last = -1;
+    rest.forEach((it, k) => { if (sectionOf(it) === targetSec) last = k; });
+    insertAt = last === -1 ? rest.length : last + 1;
+  } else {
+    // after:<原始下标>：用对象引用在 rest 里定位，避免下标位移算错
+    const refItem = list[Number(String(pos).split(':')[1])];
+    const refPos = refItem ? rest.indexOf(refItem) : -1;
+    insertAt = refPos === -1 ? rest.length : refPos + 1;
+  }
+  picked.forEach(it => { it.section = targetSec; });
+  if (editor.sections.indexOf(targetSec) === -1) editor.sections.push(targetSec);
+  rest.splice(insertAt, 0, ...picked);
+  editor.quote.items = rest;
+  return insertAt;
 }
 
 /* 选中的多行按原顺序整组复制到 targetSec 的 pos 位置，返回插入起始下标 */
