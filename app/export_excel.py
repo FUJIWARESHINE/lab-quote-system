@@ -8,6 +8,7 @@ import re
 from datetime import datetime
 
 from openpyxl import Workbook
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -95,6 +96,17 @@ def _num_literal(value) -> str:
     """把数字转成可直接写进 Excel 公式的字面量（去掉多余的 0）。"""
     text = f"{float(value or 0):.6f}".rstrip("0").rstrip(".")
     return text if text not in ("", "-") else "0"
+
+
+def _qty_formula(row: int) -> str:
+    """合计数量公式：分组数 × 每组样本数 × 检测指标数 × 重复次数。
+
+    空单元格或 0 按 1 计（与前端 calcQty / 后端 row_quantity 一致）。
+    这样在 Excel 里改分组数、每组样本数、检测指标数或重复次数后，
+    合计数量、金额、小计、合计与大写金额会整链自动重算。
+    """
+    parts = [f"IF(N({col}{row})>0,{col}{row},1)" for col in ("F", "G", "H", "I")]
+    return "=ROUND(" + "*".join(parts) + ",2)"
 
 
 def _rmb_formula(cell_ref: str, static_text: str,
@@ -248,6 +260,13 @@ def _build_quote_workbook(quote: dict, settings: dict) -> Workbook:
             cell.fill = PatternFill("solid", fgColor=BLUE)
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             cell.border = BORDER
+            if idx == 10:
+                cell.comment = Comment(
+                    "合计数量 = 分组数 × 每组样本数 × 检测指标数 × 重复次数"
+                    "（空或 0 按 1 计）。改动左侧任一数量列或单价，"
+                    "金额、小计、合计与大写金额会自动重算。",
+                    "报价系统", width=320, height=90,
+                )
         ws.row_dimensions[r].height = 30
 
     items = quote.get("items") or []
@@ -288,6 +307,10 @@ def _build_quote_workbook(quote: dict, settings: dict) -> Workbook:
             first_item_row = row
             for local_idx, it in enumerate(grouped[sec_name], start=1):
                 seq += 1
+                groups = float(it.get("group_count") or 0) or 1
+                samples = float(it.get("samples") or 0)
+                indicators = float(it.get("indicators") or 0)
+                repeats = float(it.get("repeats") or 0)
                 qty = float(it.get("quantity") or 0)
                 price = float(it.get("price") or 0)
                 dr = float(it.get("discount_rate") or 0)
@@ -296,13 +319,17 @@ def _build_quote_workbook(quote: dict, settings: dict) -> Workbook:
                 if dr:
                     amount += f"*(1-{_num_literal(dr)}/100)"
                 amount += ",2)"
+                # 合计数量也写公式：由左侧四个数量列相乘得到，改分组数等即联动全表。
+                # 若存量数量是手工填写的（不等于四个数量列之积），保留静态值防止数值漂移。
+                calc_qty = round(groups * (samples or 1) * (indicators or 1) * (repeats or 1), 4)
+                qty_value = _qty_formula(row) if abs(calc_qty - qty) < 1e-6 else qty
                 note = it.get("note") or ""
                 values = [
                     seq, it.get("code") or "", it.get("name") or "", it.get("spec") or "",
-                    it.get("unit") or "项", float(it.get("group_count") or 1),
-                    float(it.get("samples") or 0) or "",
-                    float(it.get("indicators") or 0) or "", float(it.get("repeats") or 0) or "",
-                    qty, price, amount, note,
+                    it.get("unit") or "项", groups,
+                    samples or "",
+                    indicators or "", repeats or "",
+                    qty_value, price, amount, note,
                 ]
                 zebra = local_idx % 2 == 0
                 for col, value in enumerate(values, start=1):
